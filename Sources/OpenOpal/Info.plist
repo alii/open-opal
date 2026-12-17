@@ -30,6 +30,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Open Opal needs access to your Opal C1 camera.</string>
 	<key>NSHumanReadableCopyright</key>

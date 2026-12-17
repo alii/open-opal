@@ -215,6 +215,10 @@ final class OpalDevice {
         sink.stampFrame()
         state = .streaming
         apply(settings)
+        if settings.statusLightEnabled {
+            setLight(.green)
+            playLightSignal(.ready)
+        }
         startTelemetry()
         // Dimensions come from the first delivered frame, which has not arrived
         // yet at this point, so claiming "0x0" here is just wrong. The renderer
@@ -391,6 +395,38 @@ final class OpalDevice {
         opal_trigger_autofocus(handle)
     }
 
+    /// The camera's front light. Cheap to call often: the bridge sends only a change.
+    func setLight(_ color: CameraSettings.StatusLightColor?) {
+        guard let handle else { return }
+        let colors: Int32 = switch color {
+        case nil:             0
+        case .some(.white):   OPAL_LIGHT_RED | OPAL_LIGHT_GREEN | OPAL_LIGHT_BLUE
+        case .some(.red):     OPAL_LIGHT_RED
+        case .some(.green):   OPAL_LIGHT_GREEN
+        case .some(.blue):    OPAL_LIGHT_BLUE
+        case .some(.yellow):  OPAL_LIGHT_RED | OPAL_LIGHT_GREEN
+        case .some(.cyan):    OPAL_LIGHT_GREEN | OPAL_LIGHT_BLUE
+        case .some(.magenta): OPAL_LIGHT_RED | OPAL_LIGHT_BLUE
+        }
+        opal_set_light(handle, UInt8(colors))
+    }
+
+    enum LightSignal {
+        case ready
+        case degraded
+        case error
+    }
+
+    func playLightSignal(_ signal: LightSignal) {
+        guard let handle else { return }
+        let code: Int32 = switch signal {
+        case .ready:    OPAL_LIGHT_ANIM_HEARTBEAT
+        case .degraded: OPAL_LIGHT_ANIM_BREATHE
+        case .error:    OPAL_LIGHT_ANIM_ERROR
+        }
+        opal_play_light_animation(handle, UInt8(code))
+    }
+
     /// Meter the whole picture again, after a click pointed metering at a spot.
     /// The camera keeps a region until it is given another: one left behind in
     /// a dark corner was measured to make skin half as bright again.
@@ -465,6 +501,10 @@ final class OpalDevice {
         Task { @MainActor in
             defer { watchdogRebooting = false }
             guard let settings = lastSettings else { return }
+            if settings.statusLightEnabled {
+                playLightSignal(.error)
+                try? await Task.sleep(for: .milliseconds(950))
+            }
             disconnect()
             await connect(settings: settings)
         }
