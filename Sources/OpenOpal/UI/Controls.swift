@@ -40,6 +40,7 @@ struct QuickControls: View {
             .onChange(of: settings.manualWhiteBalance) { camera.push() }
             ColourTemperature()
                 .applies(settings.manualWhiteBalance)
+            StatusLightControl()
         }
         .font(Opal.label)
         .foregroundStyle(Opal.text)
@@ -364,6 +365,24 @@ private struct FocusControls: View {
 
 // MARK: - Camera
 
+private struct StatusLightControl: View {
+    @Environment(CameraModel.self) private var camera
+
+    var body: some View {
+        @Bindable var settings = camera.settings
+        HStack {
+            Toggle("Status light", isOn: $settings.statusLightEnabled)
+            Picker("Status color", selection: $settings.statusLightColor) {
+                ForEach(CameraSettings.StatusLightColor.allCases) { color in
+                    Text(color.rawValue).tag(color)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+        }
+    }
+}
+
 private struct CameraControls: View {
     @Environment(CameraModel.self) private var camera
 
@@ -416,6 +435,11 @@ private struct CameraControls: View {
             Note("A virtual camera makes Open Opal's finished picture, blur included, show up as a camera called “Open Opal Camera” in Zoom, Meet, FaceTime and other apps.",
                  tone: .hint)
             VirtualCameraControls()
+
+            Sub("Status light")
+            StatusLightControl()
+            Note("The chosen color means the camera is in use. Yellow signals a slow USB link. Green pulses when the camera is ready, and red flashes before automatic recovery.",
+                 tone: .hint)
         }
     }
 }

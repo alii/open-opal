@@ -18,16 +18,20 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
     /// without focus until the menu bar icon is used.
     private var staysOpen = false
     private var floatingSize = NSSize(width: 1180, height: 528)
-    private static let dockedSize = NSSize(width: 380, height: 548)
+    private static let dockedSize = NSSize(width: 380, height: 580)
     private static let floatingMinSize = NSSize(width: 860, height: 440)
     /// Called whenever the controls are brought on screen.
     var onShow: (() -> Void)?
+    var onVisibilityChanged: ((Bool) -> Void)?
 
     func install(content: NSViewController) {
         let panel = ControlsPanel(
             contentRect: NSRect(origin: .zero, size: Self.dockedSize),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         self.panel = panel
+        panel.onVisibilityChanged = { [weak self] visible in
+            self?.onVisibilityChanged?(visible)
+        }
         panel.title = "Open Opal"
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -135,7 +139,18 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
 
     /// Bring the controls up without a click on the menu bar icon.
     func show(floating: Bool) {
-        positionAtStatusItem()
+        show(floating: floating, positionAttemptsRemaining: 40)
+    }
+
+    private func show(floating: Bool, positionAttemptsRemaining: Int) {
+        guard positionAtStatusItem() else {
+            guard positionAttemptsRemaining > 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.show(floating: floating,
+                           positionAttemptsRemaining: positionAttemptsRemaining - 1)
+            }
+            return
+        }
         panel.makeKeyAndOrderFront(nil)
         onShow?()
         if floating { detach() } else { staysOpen = true }
@@ -204,10 +219,12 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
             && panelFrame.maxY <= screenFrame.maxY + distance
     }
 
-    private func positionAtStatusItem() {
+    @discardableResult
+    private func positionAtStatusItem() -> Bool {
         guard let anchor,
-            let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) })
-        else { return }
+            let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) }),
+            anchor.midY >= screen.visibleFrame.maxY
+        else { return false }
         let visible = screen.visibleFrame
         let width = min(Self.dockedSize.width, visible.width)
         let height = min(Self.dockedSize.height, visible.height - 8)
@@ -216,6 +233,7 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
                 x: max(visible.minX, min(anchor.midX - width / 2, visible.maxX - width)),
                 y: visible.maxY - height - 4, width: width, height: height), display: true)
         anchorOffset = anchor.midX - panel.frame.minX
+        return true
     }
 
     @objc private func screenChanged() {
@@ -257,8 +275,21 @@ final class MenuBarPanelController: NSObject, NSWindowDelegate {
 }
 
 private final class ControlsPanel: NSPanel {
+    var onVisibilityChanged: ((Bool) -> Void)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        super.makeKeyAndOrderFront(sender)
+        onVisibilityChanged?(true)
+    }
+
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        onVisibilityChanged?(false)
+    }
+
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }
 }
 

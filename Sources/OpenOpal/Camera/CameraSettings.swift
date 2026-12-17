@@ -282,6 +282,24 @@ final class CameraSettings {
         var id: String { rawValue }
     }
 
+    // MARK: - Status light
+
+    /// Show camera state on the C1's front light. On by default.
+    var statusLightEnabled = true { didSet { save() } }
+    /// The steady color used while the preview or virtual camera is watched.
+    var statusLightColor: StatusLightColor = .white { didSet { save() } }
+
+    enum StatusLightColor: String, Codable, CaseIterable, Identifiable {
+        case white   = "White"
+        case red     = "Red"
+        case green   = "Green"
+        case blue    = "Blue"
+        case yellow  = "Yellow"
+        case cyan    = "Cyan"
+        case magenta = "Magenta"
+        var id: String { rawValue }
+    }
+
     // MARK: - Saved camera controls
 
     static let persistenceKey = "cameraSettings.v1"
@@ -336,6 +354,8 @@ final class CameraSettings {
         if let value = saved.focusDistance, (0...1).contains(value) { focusDistance = value }
         if let value = saved.autoFocusSubject { autoFocusSubject = value }
         if let value = saved.apertureShape { apertureShape = value }
+        if let value = saved.statusLightEnabled { statusLightEnabled = value }
+        if let value = saved.statusLightColor { statusLightColor = value }
     }
 
     private func save() {
@@ -378,7 +398,9 @@ final class CameraSettings {
             aperture: aperture,
             focusDistance: focusDistance,
             autoFocusSubject: autoFocusSubject,
-            apertureShape: apertureShape
+            apertureShape: apertureShape,
+            statusLightEnabled: statusLightEnabled,
+            statusLightColor: statusLightColor
         )
         if let data = try? JSONEncoder().encode(saved) {
             preferences.set(data, forKey: Self.persistenceKey)
@@ -426,6 +448,8 @@ final class CameraSettings {
         var focusDistance: Double?
         var autoFocusSubject: Bool?
         var apertureShape: ApertureShape?
+        var statusLightEnabled: Bool?
+        var statusLightColor: StatusLightColor?
     }
 
     // MARK: - Presets
@@ -449,6 +473,22 @@ final class CameraSettings {
         antiBanding = .auto
         sharpness = 0; lumaDenoise = 1; chromaDenoise = 4
         brightness = 0; contrast = 0; saturation = 0
+        statusLightEnabled = true
+        statusLightColor = .white
+    }
+}
+
+enum StatusLightState: Equatable {
+    case unavailable
+    case off
+    case active(CameraSettings.StatusLightColor)
+    case degraded
+
+    static func resolve(enabled: Bool, cameraLive: Bool, inUse: Bool,
+                        color: CameraSettings.StatusLightColor, isDegraded: Bool) -> Self {
+        guard cameraLive else { return .unavailable }
+        guard enabled, inUse else { return .off }
+        return isDegraded ? .degraded : .active(color)
     }
 }
 
