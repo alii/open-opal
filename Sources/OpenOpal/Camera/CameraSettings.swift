@@ -27,6 +27,15 @@ final class CameraSettings {
     /// so this never touches the frames themselves.
     var mirrorPreview = true { didSet { save() } }
 
+    /// What the virtual camera shows while the camera starts: its boot steps,
+    /// or, when off, the extension's camera-off symbol.
+    var showStartupScreen = true { didSet { save() } }
+
+    /// Nil follows `mirrorPreview`; set once the user picks a side.
+    var mirrorStartupScreen: Bool? { didSet { save() } }
+
+    var startupScreenMirrored: Bool { mirrorStartupScreen ?? mirrorPreview }
+
     /// Set when a cold setting changed and the pipeline needs a reboot to catch up.
     private(set) var coldDirty = false
     @ObservationIgnored private var coldRevision: UInt64 = 0
@@ -299,6 +308,8 @@ final class CameraSettings {
         if let value = saved.fps, (1...outputMode.maxFps).contains(value) { fps = value }
         if let value = saved.rotate180 { rotate180 = value }
         if let value = saved.mirrorPreview { mirrorPreview = value }
+        if let value = saved.showStartupScreen { showStartupScreen = value }
+        mirrorStartupScreen = saved.mirrorStartupScreen
         if let value = saved.autoExposure { autoExposure = value }
         if let value = saved.exposureUs, (1...maxExposureUs).contains(value) { exposureUs = value }
         if let value = saved.iso, (100...1600).contains(value) { iso = value }
@@ -345,6 +356,8 @@ final class CameraSettings {
             fps: fps,
             rotate180: rotate180,
             mirrorPreview: mirrorPreview,
+            showStartupScreen: showStartupScreen,
+            mirrorStartupScreen: mirrorStartupScreen,
             autoExposure: autoExposure,
             exposureUs: exposureUs,
             iso: iso,
@@ -392,6 +405,8 @@ final class CameraSettings {
         var fps: Int?
         var rotate180: Bool?
         var mirrorPreview: Bool?
+        var showStartupScreen: Bool?
+        var mirrorStartupScreen: Bool?
         var autoExposure: Bool?
         var exposureUs: Int?
         var iso: Int?

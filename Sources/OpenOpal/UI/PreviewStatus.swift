@@ -53,7 +53,7 @@ struct PreviewStatus: View {
         case .notFound:
             VStack(alignment: .leading, spacing: 8) {
                 heading("No camera", color: Opal.warning)
-                Text("Connect your Opal C1 over USB. It will be picked up by itself.")
+                Text("Plug in Opal C1")
                     .font(Opal.label)
                     .foregroundStyle(Opal.dim)
             }
