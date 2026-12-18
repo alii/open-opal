@@ -3,20 +3,22 @@ import CoreText
 import CoreVideo
 
 /// The picture the virtual camera shows while the real one is not ready: what
-/// the app is doing right now, drawn fresh for every frame.
+/// the app is doing right now, drawn fresh for every frame as an old tube TV
+/// would show it.
 ///
 /// The extension has a card of its own for when the app is not running. It is
 /// a camera with a line through it, which reads as "broken" during the few
 /// seconds a healthy camera takes to start. A real problem gets that same
-/// symbol here, centered on a glitching "no signal" screen.
+/// symbol here, on a glitching "no signal" screen.
 ///
-/// Mirroring the card makes the text readable in mirrored self-views.
+/// Everything sits in the middle, because many apps crop the camera to a
+/// square or a circle. Mirroring the card makes the text readable in mirrored
+/// self-views.
 @MainActor
 final class BootCard {
 
     struct Content {
-        var heading: String
-        /// Draws the "no signal" screen: the symbol and the heading, no lines.
+        /// Draws the "no signal" screen instead of the boot steps.
         var isProblem = false
         /// Oldest first. The last one is drawn as the current step.
         var lines: [String] = []
@@ -27,14 +29,32 @@ final class BootCard {
     private let width = VirtualCameraFrameConverter.width
     private let height = VirtualCameraFrameConverter.height
     private var pool: CVPixelBufferPool?
-    private lazy var background = makeBackground(width: width, height: height)
 
-    private let headingFont = NSFont.monospacedSystemFont(ofSize: 40, weight: .semibold) as CTFont
-    private let lineFont = NSFont.monospacedSystemFont(ofSize: 28, weight: .regular) as CTFont
+    private let signalFont = NSFont.monospacedSystemFont(ofSize: 96, weight: .bold) as CTFont
+    private let lineFont = NSFont.monospacedSystemFont(ofSize: 30, weight: .regular) as CTFont
     private let accent = CGColor(red: 1.0, green: 0.70, blue: 0.14, alpha: 1)
+    private let phosphor = CGColor(red: 1.0, green: 0.94, blue: 0.88, alpha: 1)
+    private let redFringe = CGColor(red: 1.0, green: 0.16, blue: 0.22, alpha: 0.85)
+    private let cyanFringe = CGColor(red: 0.10, green: 0.92, blue: 1.0, alpha: 0.85)
+
+    // The tube is painted at half size and blown up without smoothing: chunky
+    // pixels suit it, and a quarter of them leaves time for all the layers.
+    private lazy var canvas = Self.context(data: nil, width: width / 2, height: height / 2,
+                                           bytesPerRow: 0)
+    private lazy var background = makeBackground()
+    private lazy var snow = (0..<6).compactMap { Self.makeSnow(seed: $0) }
+    private lazy var glass = makeGlass()
+    private let rollBar = CGGradient(colorsSpace: nil,
+                                     colors: [CGColor(gray: 1, alpha: 0), CGColor(gray: 1, alpha: 0.09),
+                                              CGColor(gray: 1, alpha: 0)] as CFArray,
+                                     locations: [0, 0.5, 1])!
 
     private static let maxLines = 6
-    private static let maxCharacters = 76
+    /// Short enough that the lowest line survives a circular crop.
+    private static let maxCharacters = 48
+    private lazy var columnWidth = CGFloat(CTLineGetTypographicBounds(
+        line(String(repeating: "0", count: Self.maxCharacters), font: lineFont,
+             color: phosphor, kern: 0), nil, nil, nil))
     private static let lineFadeDuration = 0.24
 
     private struct LineArrival {
@@ -52,7 +72,8 @@ final class BootCard {
     }
 
     func render(_ content: Content, mirrored: Bool) -> CVPixelBuffer? {
-        guard let buffer = makeBuffer() else { return nil }
+        guard let picture = content.isProblem ? noSignal(content) : bootSequence(content),
+              let buffer = makeBuffer() else { return nil }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let ctx = Self.context(data: CVPixelBufferGetBaseAddress(buffer),
@@ -63,57 +84,75 @@ final class BootCard {
             ctx.translateBy(x: CGFloat(width), y: 0)
             ctx.scaleBy(x: -1, y: 1)
         }
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         ctx.setBlendMode(.copy)
-        if content.isProblem {
-            // Blown up without smoothing: chunky pixels suit an old tube, and
-            // painting a quarter of them leaves time for all the layers.
-            guard let picture = noSignal(content) else { return nil }
-            ctx.interpolationQuality = .none
-            ctx.draw(picture, in: bounds)
-            return buffer
-        }
-        if let background { ctx.draw(background, in: bounds) }
-        ctx.setBlendMode(.normal)
+        ctx.interpolationQuality = .none
+        ctx.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return buffer
+    }
 
-        let left: CGFloat = 300
-        let headingY: CGFloat = 690
-        let color = accent
+    // MARK: Pictures
 
-        let mark = CGPoint(x: left + 20, y: headingY + 14)
-        let start = -content.elapsed * 2 * .pi
-        ctx.setStrokeColor(color)
-        ctx.setLineWidth(6)
-        ctx.setLineCap(.round)
-        ctx.addArc(center: mark, radius: 18, startAngle: start,
-                   endAngle: start + 1.5 * .pi, clockwise: false)
-        ctx.strokePath()
-
-        draw(content.heading.uppercased(), at: CGPoint(x: left + 62, y: headingY),
-             font: headingFont, color: color, kern: 3, in: ctx)
-        draw(String(format: "%.1f s", content.elapsed), at: CGPoint(x: 1480, y: headingY),
-             font: lineFont, color: CGColor(gray: 1, alpha: 0.36), in: ctx)
-
+    /// A spinner counting the seconds, over the newest boot steps in a column
+    /// in the middle, each fading in as it arrives.
+    private func bootSequence(_ content: Content) -> CGImage? {
         if content.lines.count < previousLineCount { resetLineFades() }
         previousLineCount = content.lines.count
 
-        // Keep each line's fade as it scrolls into a different row.
+        let seconds = String(format: "%.1f", content.elapsed)
         let lines = content.lines.suffix(Self.maxLines)
-        for index in lines.indices {
-            let line = lines[index]
-            let opacity = lineOpacity(at: index, text: line, elapsed: content.elapsed)
-            guard opacity > 0 else { continue }
-            ctx.setAlpha(opacity)
-            let newest = index == lines.endIndex - 1
-            let y = headingY - 90 - CGFloat(index - lines.startIndex) * 50
-            draw(newest ? ">" : "·", at: CGPoint(x: left, y: y), font: lineFont,
-                 color: newest ? color : CGColor(gray: 1, alpha: 0.36), in: ctx)
-            let text = line.count > Self.maxCharacters
-                ? String(line.prefix(Self.maxCharacters - 1)) + "…" : line
-            draw(text, at: CGPoint(x: left + 40, y: y), font: lineFont,
-                 color: CGColor(gray: 1, alpha: newest ? 0.94 : 0.36), in: ctx)
+        let turn = -content.elapsed * 2 * .pi
+
+        return tube(elapsed: content.elapsed, fritzes: false) { ctx, x, ghost in
+            let color = ghost ?? self.accent
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(8)
+            ctx.setLineCap(.round)
+            ctx.addArc(center: CGPoint(x: x, y: 710), radius: 56, startAngle: turn,
+                       endAngle: turn + 1.5 * .pi, clockwise: false)
+            ctx.strokePath()
+
+            // Small text stays readable without color ghosts.
+            guard ghost == nil else { return }
+            self.draw(seconds, at: CGPoint(x: x, y: 699), font: self.lineFont,
+                      color: CGColor(gray: 1, alpha: 0.6), in: ctx)
+            let left = x - self.columnWidth / 2
+            // Keep each line's fade as it scrolls into a different row.
+            for index in lines.indices {
+                let line = lines[index]
+                let opacity = self.lineOpacity(at: index, text: line, elapsed: content.elapsed)
+                guard opacity > 0 else { continue }
+                let newest = index == lines.endIndex - 1
+                let text = line.count > Self.maxCharacters
+                    ? String(line.prefix(Self.maxCharacters - 1)) + "…" : line
+                let y = 570 - CGFloat(index - lines.startIndex) * 48
+                if newest {
+                    self.draw(">", at: CGPoint(x: left - 40, y: y), font: self.lineFont,
+                              color: self.accent.copy(alpha: opacity)!, centered: false, in: ctx)
+                }
+                self.draw(text, at: CGPoint(x: left, y: y), font: self.lineFont,
+                          color: CGColor(gray: 1, alpha: (newest ? 0.94 : 0.42) * opacity),
+                          centered: false, in: ctx)
+            }
         }
-        return buffer
+    }
+
+    /// The camera-off symbol over a blinking "no signal".
+    private func noSignal(_ content: Content) -> CGImage? {
+        let headingOn = content.elapsed.truncatingRemainder(dividingBy: 1.2) < 0.8
+
+        return tube(elapsed: content.elapsed, fritzes: true) { ctx, x, ghost in
+            let color = ghost ?? self.phosphor
+            ctx.saveGState()
+            ctx.translateBy(x: x, y: 610)
+            ctx.scaleBy(x: 1.5, y: 1.5)
+            ctx.clip(to: CGRect(x: -100, y: -90, width: 200, height: 180))
+            ctx.setStrokeColor(color)
+            CameraOffSymbol.stroke(in: ctx)
+            ctx.restoreGState()
+            self.draw("NO SIGNAL", at: CGPoint(x: x, y: 370), font: self.signalFont,
+                      color: headingOn ? color : color.copy(alpha: color.alpha * 0.12)!,
+                      kern: 14, in: ctx)
+        }
     }
 
     private func lineOpacity(at index: Int, text: String, elapsed: Double) -> CGFloat {
@@ -126,16 +165,19 @@ final class BootCard {
         return CGFloat(1 - remaining * remaining)
     }
 
-    /// `centered` treats `point.x` as the middle of the text, not its left edge.
-    private func draw(_ text: String, at point: CGPoint, font: CTFont, color: CGColor,
-                      kern: CGFloat = 0, centered: Bool = false, in ctx: CGContext) {
+    private func line(_ text: String, font: CTFont, color: CGColor, kern: CGFloat) -> CTLine {
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
             NSAttributedString.Key(kCTKernAttributeName as String): kern,
         ]
-        let line = CTLineCreateWithAttributedString(
-            NSAttributedString(string: text, attributes: attributes))
+        return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+    }
+
+    /// `centered` puts `point.x` at the middle of the text, not its left edge.
+    private func draw(_ text: String, at point: CGPoint, font: CTFont, color: CGColor,
+                      kern: CGFloat = 0, centered: Bool = true, in ctx: CGContext) {
+        let line = line(text, font: font, color: color, kern: kern)
         var point = point
         if centered {
             // The kerning after the last letter is not part of what you see.
@@ -145,65 +187,40 @@ final class BootCard {
         CTLineDraw(line, ctx)
     }
 
-    // MARK: No signal
+    // MARK: Tube
 
-    private let signalFont = NSFont.monospacedSystemFont(ofSize: 96, weight: .bold) as CTFont
-    private let phosphor = CGColor(red: 1.0, green: 0.94, blue: 0.88, alpha: 1)
-    private let redFringe = CGColor(red: 1.0, green: 0.16, blue: 0.22, alpha: 0.85)
-    private let cyanFringe = CGColor(red: 0.10, green: 0.92, blue: 1.0, alpha: 0.85)
-    private lazy var snow = (0..<6).compactMap { Self.makeSnow(seed: $0) }
-    private lazy var tube = makeTube()
-    private lazy var tubeCanvas = Self.context(data: nil, width: width / 2, height: height / 2,
-                                               bytesPerRow: 0)
-    private lazy var tubeBackground = makeBackground(width: width / 2, height: height / 2)
-    private let rollBar = CGGradient(colorsSpace: nil,
-                                     colors: [CGColor(gray: 1, alpha: 0), CGColor(gray: 1, alpha: 0.09),
-                                              CGColor(gray: 1, alpha: 0)] as CFArray,
-                                     locations: [0, 0.5, 1])!
-
-    /// A problem, as an old tube TV that has lost its picture: the camera-off
-    /// symbol and a blinking "no signal" in the middle, under snow, scan lines
-    /// and a rolling bar. Every few seconds the picture tears and the colors
-    /// split for a moment.
+    /// Shows `picture` the way an old tube TV would: red and cyan ghosts
+    /// either side of it, under snow, scan lines and a rolling bar. Now and
+    /// then a strip of it slides sideways. With `fritzes`, every few seconds
+    /// the colors split wide and the snow takes over for a moment.
     ///
-    /// Everything that looks random comes from the frame number, so the same
-    /// moment always draws the same picture. The picture is half size.
-    private func noSignal(_ content: Content) -> CGImage? {
-        guard let ctx = tubeCanvas, let tubeBackground else { return nil }
+    /// `picture` draws itself centered on the given x, in the ghost color when
+    /// there is one. It is called several times a frame. Everything that looks
+    /// random comes from the frame number, so the same moment always draws the
+    /// same picture.
+    private func tube(elapsed: Double, fritzes: Bool,
+                      picture: (_ ctx: CGContext, _ x: CGFloat, _ ghost: CGColor?) -> Void) -> CGImage? {
+        guard let ctx = canvas, let background else { return nil }
         let w = CGFloat(width), h = CGFloat(height)
+        let bounds = CGRect(x: 0, y: 0, width: w, height: h)
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.scaleBy(x: 0.5, y: 0.5)
         ctx.setBlendMode(.copy)
-        ctx.draw(tubeBackground, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(background, in: bounds)
         ctx.setBlendMode(.normal)
-        let frame = UInt64(content.elapsed * 15)
+
+        let frame = UInt64(elapsed * 15)
         func roll(_ salt: UInt64) -> CGFloat { Self.random(frame, salt) }
-
-        let fritzing = content.elapsed.truncatingRemainder(dividingBy: 4.3) < 0.45
-        let headingOn = content.elapsed.truncatingRemainder(dividingBy: 1.2) < 0.8
+        let fritzing = fritzes && elapsed.truncatingRemainder(dividingBy: 4.3) < 0.45
         let fringe = fritzing ? 6 + 14 * roll(1) : 2 + 2 * roll(1)
-        let heading = content.heading.uppercased()
 
-        // Red and cyan ghosts either side of the white picture, like a tube
-        // whose three colors have drifted apart.
-        let signal = { (shift: CGFloat) in
-            let passes: [(CGFloat, CGColor, CGBlendMode)] =
-                [(-fringe, self.redFringe, .screen), (fringe, self.cyanFringe, .screen),
-                 (0, self.phosphor, .normal)]
-            for (offset, color, blend) in passes {
-                let x = w / 2 + shift + offset
+        func signal(_ shift: CGFloat) {
+            let passes: [(CGFloat, CGColor?, CGBlendMode)] =
+                [(-fringe, redFringe, .screen), (fringe, cyanFringe, .screen), (0, nil, .normal)]
+            for (offset, ghost, blend) in passes {
                 ctx.setBlendMode(blend)
-                ctx.saveGState()
-                ctx.translateBy(x: x, y: 610)
-                ctx.scaleBy(x: 1.5, y: 1.5)
-                ctx.clip(to: CGRect(x: -100, y: -90, width: 200, height: 180))
-                ctx.setStrokeColor(color)
-                CameraOffSymbol.stroke(in: ctx)
-                ctx.restoreGState()
-                self.draw(heading, at: CGPoint(x: x, y: 370), font: self.signalFont,
-                          color: headingOn ? color : color.copy(alpha: color.alpha * 0.12)!,
-                          kern: 14, centered: true, in: ctx)
+                picture(ctx, w / 2 + shift + offset, ghost)
             }
             ctx.setBlendMode(.normal)
         }
@@ -211,7 +228,6 @@ final class BootCard {
         ctx.saveGState()
         ctx.setAlpha((fritzing ? 0.55 : 0.84) + 0.16 * roll(2))
         if fritzing || roll(3) < 0.08 {
-            // A strip of the picture slides sideways.
             let strip = CGRect(x: 0, y: 300 + 450 * roll(5), width: w, height: 30 + 150 * roll(4))
             let shift = (roll(6) - 0.5) * (fritzing ? 260 : 90)
             ctx.saveGState()
@@ -231,19 +247,18 @@ final class BootCard {
         if !snow.isEmpty {
             ctx.setAlpha(fritzing ? 0.36 : 0.12)
             ctx.interpolationQuality = .none
-            ctx.draw(snow[Int(roll(7) * CGFloat(snow.count)) % snow.count],
-                     in: CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.draw(snow[Int(roll(7) * CGFloat(snow.count)) % snow.count], in: bounds)
             ctx.setAlpha(1)
         }
         let barHeight: CGFloat = 220
         let barTop = h + barHeight
-            - CGFloat((content.elapsed * 260).truncatingRemainder(dividingBy: Double(h + 2 * barHeight)))
+            - CGFloat((elapsed * 260).truncatingRemainder(dividingBy: Double(h + 2 * barHeight)))
         ctx.clip(to: CGRect(x: 0, y: barTop - barHeight, width: w, height: barHeight))
         ctx.drawLinearGradient(rollBar, start: CGPoint(x: 0, y: barTop - barHeight),
                                end: CGPoint(x: 0, y: barTop), options: [])
         ctx.restoreGState()
 
-        if let tube { ctx.draw(tube, in: CGRect(x: 0, y: 0, width: w, height: h)) }
+        if let glass { ctx.draw(glass, in: bounds) }
         return ctx.makeImage()
     }
 
@@ -272,7 +287,7 @@ final class BootCard {
     }
 
     /// Scan lines and dark corners, drawn once and laid over every frame.
-    private func makeTube() -> CGImage? {
+    private func makeGlass() -> CGImage? {
         guard let ctx = Self.context(data: nil, width: width / 2, height: height / 2, bytesPerRow: 0)
         else { return nil }
         let w = CGFloat(width), h = CGFloat(height)
@@ -285,6 +300,28 @@ final class BootCard {
         let center = CGPoint(x: w / 2, y: h / 2)
         ctx.drawRadialGradient(corners, startCenter: center, startRadius: h * 0.45,
                                endCenter: center, endRadius: hypot(w, h) / 2,
+                               options: [])
+        return ctx.makeImage()
+    }
+
+    /// The extension card's plum-to-charcoal wash and glow, drawn once.
+    private func makeBackground() -> CGImage? {
+        guard let ctx = Self.context(data: nil, width: width / 2, height: height / 2, bytesPerRow: 0)
+        else { return nil }
+        let w = CGFloat(width), h = CGFloat(height)
+        ctx.scaleBy(x: 0.5, y: 0.5)
+        let wash = CGGradient(colorsSpace: nil,
+                              colors: [CGColor(red: 0.16, green: 0.10, blue: 0.14, alpha: 1),
+                                       CGColor(red: 0.07, green: 0.06, blue: 0.09, alpha: 1)] as CFArray,
+                              locations: [0, 1])!
+        ctx.drawLinearGradient(wash, start: CGPoint(x: w / 2, y: h),
+                               end: CGPoint(x: w / 2, y: 0), options: [])
+        let glow = CGGradient(colorsSpace: nil,
+                              colors: [CGColor(red: 1.0, green: 0.72, blue: 0.58, alpha: 0.16),
+                                       CGColor(red: 1.0, green: 0.72, blue: 0.58, alpha: 0.0)] as CFArray,
+                              locations: [0, 1])!
+        ctx.drawRadialGradient(glow, startCenter: CGPoint(x: w / 2, y: h / 2), startRadius: 0,
+                               endCenter: CGPoint(x: w / 2, y: h / 2), endRadius: h * 0.7,
                                options: [])
         return ctx.makeImage()
     }
@@ -305,27 +342,6 @@ final class BootCard {
         let limits = [kCVPixelBufferPoolAllocationThresholdKey as String: 6] as CFDictionary
         CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limits, &buffer)
         return buffer
-    }
-
-    /// The extension card's plum-to-charcoal wash and glow, drawn once.
-    private func makeBackground(width: Int, height: Int) -> CGImage? {
-        guard let ctx = Self.context(data: nil, width: width, height: height, bytesPerRow: 0)
-        else { return nil }
-        let w = CGFloat(width), h = CGFloat(height)
-        let wash = CGGradient(colorsSpace: nil,
-                              colors: [CGColor(red: 0.16, green: 0.10, blue: 0.14, alpha: 1),
-                                       CGColor(red: 0.07, green: 0.06, blue: 0.09, alpha: 1)] as CFArray,
-                              locations: [0, 1])!
-        ctx.drawLinearGradient(wash, start: CGPoint(x: w / 2, y: h),
-                               end: CGPoint(x: w / 2, y: 0), options: [])
-        let glow = CGGradient(colorsSpace: nil,
-                              colors: [CGColor(red: 1.0, green: 0.72, blue: 0.58, alpha: 0.16),
-                                       CGColor(red: 1.0, green: 0.72, blue: 0.58, alpha: 0.0)] as CFArray,
-                              locations: [0, 1])!
-        ctx.drawRadialGradient(glow, startCenter: CGPoint(x: w / 2, y: h / 2), startRadius: 0,
-                               endCenter: CGPoint(x: w / 2, y: h / 2), endRadius: h * 0.7,
-                               options: [])
-        return ctx.makeImage()
     }
 
     private static func context(data: UnsafeMutableRawPointer?, width: Int, height: Int,

@@ -154,13 +154,11 @@ final class CameraModel {
         guard settings.showStartupScreen else { return nil }
         switch device.state {
         case .streaming:
-            return latestFrame == nil
-                ? BootCard.Content(heading: "Starting camera", lines: device.bootLog) : nil
+            return latestFrame == nil ? BootCard.Content(lines: device.bootLog) : nil
         case .searching, .connecting:
-            return BootCard.Content(heading: isRebooting ? "Restarting camera" : "Starting camera",
-                                    lines: device.bootLog)
+            return BootCard.Content(lines: device.bootLog)
         case .notFound, .failed:
-            return BootCard.Content(heading: "No signal", isProblem: true)
+            return BootCard.Content(isProblem: true)
         }
     }
 

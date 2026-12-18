@@ -210,9 +210,11 @@ no text, so it stays understandable in mirrored self-views and in the normal
 video other participants receive.
 
 While the app is running but the camera has no picture yet, the app sends its
-own card instead: a spinner and the same boot steps the preview shows. Each new
-step fades in. With no camera plugged in, or after a failure, the card becomes
-a flickering "No signal" TV screen with the camera-off symbol in the middle.
+own card instead, drawn like an old tube TV: a spinner and the same boot steps
+the preview shows. Each new step fades in. Everything sits in the middle, so
+apps that crop the camera to a square or circle still show it. With no camera
+plugged in, or after a failure, the card becomes a flickering "No signal"
+screen with the camera-off symbol.
 The preview in the app still says why. Turn off **Advanced → Show
 startup screen** to keep the camera-off symbol instead. **Mirror startup
 screen** follows **Mirror preview** until you change it: mirrored reads
