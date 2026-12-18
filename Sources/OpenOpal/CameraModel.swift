@@ -159,12 +159,8 @@ final class CameraModel {
         case .searching, .connecting:
             return BootCard.Content(heading: isRebooting ? "Restarting camera" : "Starting camera",
                                     lines: device.bootLog)
-        case .notFound:
-            return BootCard.Content(heading: "No camera", isProblem: true,
-                                    lines: ["Plug in Opal C1"])
-        case .failed(let message):
-            return BootCard.Content(heading: "Camera failed", isProblem: true,
-                                    lines: device.bootLog + [message])
+        case .notFound, .failed:
+            return BootCard.Content(heading: "No signal", isProblem: true)
         }
     }
 
