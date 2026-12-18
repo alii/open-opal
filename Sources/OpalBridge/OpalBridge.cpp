@@ -350,6 +350,7 @@ static bool prepareLegacyDevice(const std::string& mxid, dai::DeviceInfo& unboot
 OpalDeviceHandle* opal_open(const char* mxid, OpalPipelineConfig cfg,
                             OpalFrameCallback cb, void* ctx) {
     try {
+        { std::lock_guard<std::mutex> lk(g_logMutex); g_logT0 = std::chrono::steady_clock::now(); }
         dai::Pipeline pipeline;
 
         // Load a vendor tuning blob if one was supplied. This governs the ISP's
@@ -403,8 +404,6 @@ OpalDeviceHandle* opal_open(const char* mxid, OpalPipelineConfig cfg,
         auto xin = pipeline.create<dai::node::XLinkIn>();
         xin->setStreamName("control");
         xin->out.link(cam->inputControl);
-
-        { std::lock_guard<std::mutex> lk(g_logMutex); g_logT0 = std::chrono::steady_clock::now(); }
 
         // What we're about to send, with honest numbers.
         try {

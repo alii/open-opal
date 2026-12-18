@@ -81,6 +81,8 @@ final class OpalDevice {
         opal_set_boot_logger(opalBootLogTrampoline,
                              Unmanaged.passUnretained(bootSink).toOpaque())
         bootSink.onLine = { [weak self] line in
+            // Kept on disk, so `log show` can say where a slow start went.
+            log.notice("boot \(line, privacy: .public)")
             Task { @MainActor in self?.bootLog.append(line) }
         }
     }
@@ -125,6 +127,7 @@ final class OpalDevice {
 
         state = .searching
         bootLog.removeAll()
+        let began = Date()
 
         if let closing {
             await closing.value
@@ -150,7 +153,7 @@ final class OpalDevice {
         guard let target = found else { return }
 
         state = .connecting
-        log.info("booting pipeline onto \(target.mxid, privacy: .public)")
+        log.notice("camera found after \(Date().timeIntervalSince(began), format: .fixed(precision: 2)) s, booting pipeline onto \(target.mxid, privacy: .public)")
 
         let coldConfiguration = settings.coldConfiguration
         var cfg = OpalPipelineConfig()
@@ -219,7 +222,7 @@ final class OpalDevice {
         // Dimensions come from the first delivered frame, which has not arrived
         // yet at this point, so claiming "0x0" here is just wrong. The renderer
         // logs the real size when it allocates.
-        log.info("streaming from \(self.sensorName, privacy: .public)")
+        log.notice("connected after \(Date().timeIntervalSince(began), format: .fixed(precision: 2)) s: \(self.sensorName, privacy: .public) over \(self.usbSpeed, privacy: .public), \(settings.fps) fps requested")
     }
 
     /// Release the camera without blocking the main actor.
