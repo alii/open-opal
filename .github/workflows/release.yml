@@ -137,18 +137,39 @@ jobs:
 
       # A DMG signed and notarized inside doesn't carry its own ticket; notarize
       # and staple the DMG itself so Gatekeeper is happy on first open.
-      - name: Notarize DMG
+      - name: Sign and notarize DMG
         env:
           NOTARY_KEY: ${{ runner.temp }}/AuthKey.p8
           NOTARY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           DMG="OpenOpal-v$RELEASE_VERSION.dmg"
+          codesign --force --timestamp --identifier sh.alistair.open-opal.dmg \
+            --sign "Developer ID Application: Alistair Smith (RD994J874S)" "$DMG"
           xcrun notarytool submit "$DMG" \
             --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" \
             --wait
           # Fails unless Apple accepted the DMG.
           xcrun stapler staple "$DMG"
+          codesign --verify --strict "$DMG"
+          spctl --assess --type open --context context:primary-signature "$DMG"
+
+      - name: Describe the final stapled update
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os, pathlib
+          version = os.environ["RELEASE_VERSION"]
+          dmg = pathlib.Path(f"OpenOpal-v{version}.dmg")
+          file = {"size": dmg.stat().st_size, "sha256": hashlib.sha256(dmg.read_bytes()).hexdigest()}
+          manifest = {"build": int(os.environ["RELEASE_BUILD"]), "version": version, "files": {dmg.name: file}}
+          pathlib.Path("latest.json").write_text(json.dumps(manifest))
+          PYTHON
+
+      - name: Verify the packaged update with the client before publishing
+        run: |
+          xcrun swiftc -swift-version 6 -parse-as-library Sources/OpenOpal/AppUpdate.swift \
+            Tests/VerifyRelease.swift -o "$RUNNER_TEMP/verify-release"
+          "$RUNNER_TEMP/verify-release"
 
       - name: Publish
         env:
@@ -160,7 +181,7 @@ jobs:
           For the virtual camera, click **Install virtual camera** and allow it
           in System Settings if asked.
           NOTES
-          gh release create "v$RELEASE_VERSION" "OpenOpal-v$RELEASE_VERSION.dmg" \
+          gh release create "v$RELEASE_VERSION" "OpenOpal-v$RELEASE_VERSION.dmg" latest.json \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "v$RELEASE_VERSION" \
