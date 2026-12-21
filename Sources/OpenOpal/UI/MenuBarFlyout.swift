@@ -3,6 +3,7 @@ import SwiftUI
 struct MenuBarFlyout: View {
     @Environment(CameraModel.self) private var camera
     let controller: MenuBarPanelController
+    let updates: AppUpdates
 
     var body: some View {
         GeometryReader { geometry in
@@ -41,6 +42,12 @@ struct MenuBarFlyout: View {
                         .padding(16)
                     Spacer(minLength: 0)
                 }
+            }
+        }
+        .overlay(alignment: .top) {
+            // In the controls only. Nothing here reaches the virtual camera.
+            if !updates.hidden, updates.state != .idle {
+                updateNotice.padding(.top, 48)
             }
         }
         .background { shortcuts }
@@ -109,6 +116,11 @@ struct MenuBarFlyout: View {
                 camera.push()
             }
             Divider()
+            if updates.enabled {
+                Button("Check for Updates…") { updates.check() }
+                    .disabled(updates.working)
+                Divider()
+            }
             Button("Quit Open Opal") { NSApp.terminate(nil) }
         } label: {
             Image(systemName: "ellipsis")
@@ -124,6 +136,38 @@ struct MenuBarFlyout: View {
         .fixedSize()
         .help("Focus now, freeze the preview, reconnect, reset, quit")
         .accessibilityLabel("More actions")
+    }
+
+    private var updateNotice: some View {
+        HStack(spacing: 8) {
+            switch updates.state {
+            case .idle: EmptyView()
+            case .checking: Text("Checking for updates…")
+            case .current: Text("Open Opal is up to date")
+            case .downloading: Text("Preparing Open Opal \(updates.version)…")
+            case .installing: Text("Installing update…")
+            case .failed:
+                Text("Update check failed")
+                Button("Retry") { updates.check() }
+            case .incompatible, .manual:
+                Text(updates.state == .incompatible ? "Needs a newer macOS" : "Update manually")
+                Link("Releases", destination: AppUpdate.releases.appending(path: "latest"))
+            case .ready, .busy:
+                Text(updates.state == .busy ? "Camera in use" : "Open Opal \(updates.version) ready")
+                Button(updates.state == .busy ? "Retry" : "Restart") { updates.restart() }
+                    .buttonStyle(.glow)
+            }
+            if updates.state != .installing {
+                Button { updates.later() } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("Later")
+            }
+        }
+        .buttonStyle(.quiet)
+        .font(Opal.label)
+        .foregroundStyle(Opal.text)
+        .padding(8)
+        .background(Opal.background, in: .rect(cornerRadius: Opal.corner))
+        .overlay { RoundedRectangle(cornerRadius: Opal.corner).strokeBorder(Opal.line) }
     }
 
     private var outline: PanelOutline {
