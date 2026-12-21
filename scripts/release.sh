@@ -40,6 +40,12 @@ xcodebuild -project OpenOpal.xcodeproj -scheme OpenOpal \
 
 if [ -n "${RELEASE_VERSION:-}" ]; then
   echo "==> stamping version $RELEASE_VERSION (${RELEASE_BUILD:?})"
+  # Developer builds have a placeholder build number. Only releases check for updates.
+  /usr/bin/plutil -replace OpenOpalRelease -bool YES "$APP/Contents/Info.plist"
+  mkdir -p "$APP/Contents/Helpers"
+  xcrun swiftc -swift-version 6 -target arm64-apple-macos14.0 -parse-as-library -O \
+    Sources/OpenOpal/AppUpdate.swift Sources/OpenOpalUpdate/Relaunch.swift \
+    -o "$APP/Contents/Helpers/OpenOpalUpdate"
   # All three get the same numbers. This runs before signing, which seals them.
   for PLIST in \
     "$APP/Contents/Info.plist" \
