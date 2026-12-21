@@ -14,12 +14,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let camera = CameraModel()
     private let controls = MenuBarPanelController()
 
+    private lazy var updates = AppUpdates { [camera] in
+        camera.feeder.wantsFrames || camera.installer.status == .installing
+            || (camera.installer.status == .installed && !camera.feeder.connected)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         controls.install(
             content: NSHostingController(
                 rootView:
-                    MenuBarFlyout(controller: controls).environment(camera)))
+                    MenuBarFlyout(controller: controls, updates: updates).environment(camera)))
+        updates.start()
         // An accessory app rarely becomes active, so refresh when shown instead.
         controls.onShow = { [camera] in camera.autoLaunch.refresh() }
         // `-showPanel float` or `-showPanel dock` opens the controls at launch,

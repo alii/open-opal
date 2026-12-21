@@ -38,6 +38,12 @@ codesign --force --timestamp --options runtime \
 echo "==> login helper"
 codesign --force --timestamp --options runtime --sign "$IDENTITY" "$HELPER"
 
+UPDATER="$APP/Contents/Helpers/OpenOpalUpdate"
+if [[ -f "$UPDATER" ]]; then
+  codesign --force --timestamp --options runtime --identifier sh.alistair.open-opal.updater \
+    --sign "$IDENTITY" "$UPDATER"
+fi
+
 echo "==> app"
 codesign --force --timestamp --options runtime \
   --entitlements "$ROOT/Sources/OpenOpal/OpenOpal.entitlements" \

@@ -23,6 +23,11 @@ open it, and right-click the icon to quit.
 To use the virtual camera, click **Install virtual camera** and allow it in
 System Settings if asked.
 
+Release builds check GitHub after launch and hourly, and prepare a verified
+update in the background. Choose **Restart** in the panel when the camera is
+idle. The **…** menu also offers **Check for Updates…**. Set
+`OPENOPAL_NO_UPDATES=1` to turn off the updater. Local builds skip it.
+
 ## Building
 
 ```sh
