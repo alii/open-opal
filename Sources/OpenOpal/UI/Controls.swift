@@ -13,6 +13,7 @@ struct Controls: View {
             ColourControls()
             FocusControls()
             CameraControls()
+            AdvancedControls()
         }
     }
 }
@@ -405,7 +406,7 @@ private struct CameraControls: View {
                  tone: .hint)
 
             Toggle("Mirror preview", isOn: $settings.mirrorPreview)
-            Note("Preview only. The virtual camera output is never mirrored.", tone: .hint)
+            Note("Preview only. Live video from the virtual camera is not mirrored.", tone: .hint)
 
             if settings.coldDirty {
                 Note("Resolution, frame rate and rotation need the camera restarted. The button is in the status area.",
@@ -416,6 +417,26 @@ private struct CameraControls: View {
             Note("A virtual camera makes Open Opal's finished picture, blur included, show up as a camera called “Open Opal Camera” in Zoom, Meet, FaceTime and other apps.",
                  tone: .hint)
             VirtualCameraControls()
+        }
+    }
+}
+
+private struct AdvancedControls: View {
+    @Environment(CameraModel.self) private var camera
+
+    var body: some View {
+        @Bindable var settings = camera.settings
+
+        Fold("Advanced", key: "advanced") {
+            Toggle("Show startup screen", isOn: $settings.showStartupScreen)
+            Note("While the camera starts, video apps see its startup steps. Off: a camera-off symbol.", tone: .hint)
+
+            Toggle("Mirror startup screen", isOn: Binding(
+                get: { settings.startupScreenMirrored },
+                set: { settings.mirrorStartupScreen = $0 }))
+                .disabled(!settings.showStartupScreen)
+            Note("Follows Mirror preview until you change it. On: readable in your mirrored self-view. Off: readable for others on the call.",
+                 tone: .hint)
         }
     }
 }
