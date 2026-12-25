@@ -13,6 +13,7 @@ struct Controls: View {
             ColourControls()
             FocusControls()
             CameraControls()
+            AdvancedControls()
         }
     }
 }
@@ -424,7 +425,7 @@ private struct CameraControls: View {
                  tone: .hint)
 
             Toggle("Mirror preview", isOn: $settings.mirrorPreview)
-            Note("Preview only. The virtual camera output is never mirrored.", tone: .hint)
+            Note("Preview only. Live video from the virtual camera is not mirrored.", tone: .hint)
 
             if settings.coldDirty {
                 Note("Resolution, frame rate and rotation need the camera restarted. The button is in the status area.",
@@ -439,6 +440,26 @@ private struct CameraControls: View {
             Sub("Status light")
             StatusLightControl()
             Note("The chosen color means the camera is in use. Yellow signals a slow USB link. Green pulses when the camera is ready, and red flashes before automatic recovery.",
+                 tone: .hint)
+        }
+    }
+}
+
+private struct AdvancedControls: View {
+    @Environment(CameraModel.self) private var camera
+
+    var body: some View {
+        @Bindable var settings = camera.settings
+
+        Fold("Advanced", key: "advanced") {
+            Toggle("Show startup screen", isOn: $settings.showStartupScreen)
+            Note("While the camera starts, video apps see its startup steps. Off: a camera-off symbol.", tone: .hint)
+
+            Toggle("Mirror startup screen", isOn: Binding(
+                get: { settings.startupScreenMirrored },
+                set: { settings.mirrorStartupScreen = $0 }))
+                .disabled(!settings.showStartupScreen)
+            Note("Follows Mirror preview until you change it. On: readable in your mirrored self-view. Off: readable for others on the call.",
                  tone: .hint)
         }
     }

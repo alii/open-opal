@@ -145,6 +145,30 @@ final class CameraModel {
                     try? await Task.sleep(for: .seconds(3))
                 }
             }
+            // Until the camera sends a picture, tell whoever is watching the
+            // virtual camera what it is doing. Fifteen a second keeps the
+            // extension's own "camera off" card away and the spinner smooth.
+            Task { [weak self] in
+                let card = BootCard()
+                var since: Double?
+                while let self {
+                    if let content = self.bootCardContent, self.feeder.wantsFrames {
+                        let now = ProcessInfo.processInfo.systemUptime
+                        let began = since ?? now
+                        since = began
+                        var content = content
+                        content.elapsed = now - began
+                        if let frame = card.render(content, mirrored: self.settings.startupScreenMirrored) {
+                            self.feeder.send(frame)
+                        }
+                        try? await Task.sleep(for: .milliseconds(66))
+                    } else {
+                        if since != nil { card.resetLineFades() }
+                        since = nil
+                        try? await Task.sleep(for: .milliseconds(200))
+                    }
+                }
+            }
             Task { [weak self] in
                 while let self {
                     self.updateLight()
@@ -154,6 +178,20 @@ final class CameraModel {
         }
 
         await device.connect(settings: settings)
+    }
+
+    /// What the virtual camera shows in place of a picture, or nil once the
+    /// camera has delivered one.
+    private var bootCardContent: BootCard.Content? {
+        guard settings.showStartupScreen else { return nil }
+        switch device.state {
+        case .streaming:
+            return latestFrame == nil ? BootCard.Content(lines: device.bootLog) : nil
+        case .searching, .connecting:
+            return BootCard.Content(lines: device.bootLog)
+        case .notFound, .failed:
+            return BootCard.Content(isProblem: true)
+        }
     }
 
     private func configureFrameDelivery() {

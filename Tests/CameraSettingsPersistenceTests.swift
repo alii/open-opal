@@ -11,6 +11,15 @@ struct CameraSettingsPersistenceTests {
         precondition(initial.statusLightEnabled && initial.statusLightColor == .white)
         initial.statusLightEnabled = false
         initial.statusLightColor = .blue
+        precondition(initial.showStartupScreen && initial.startupScreenMirrored)
+        initial.mirrorPreview = false
+        precondition(!initial.startupScreenMirrored)
+        initial.mirrorStartupScreen = true
+        initial.showStartupScreen = false
+        let pinned = CameraSettings(preferences: preferences)
+        precondition(!pinned.showStartupScreen && pinned.startupScreenMirrored && !pinned.mirrorPreview)
+        precondition(!initial.coldDirty)
+
         initial.manualFocus = true
         initial.lensPosition = 187
         initial.brightness = -3
@@ -85,8 +94,10 @@ struct CameraSettingsPersistenceTests {
             preferences.set(Data(json.utf8), forKey: CameraSettings.persistenceKey)
             return CameraSettings(preferences: preferences)
         }
-        let partial = restore(#"{"version":1,"brightness":4}"#)
+        let partial = restore(#"{"version":1,"brightness":4,"mirrorPreview":false}"#)
         precondition(partial.brightness == 4 && partial.lensPosition == 120)
+        precondition(partial.showStartupScreen && partial.mirrorStartupScreen == nil)
+        precondition(!partial.startupScreenMirrored)
         precondition(partial.exposeForFace)
         precondition(!partial.bokehEnabled && partial.aperture == 2.8)
         precondition(partial.syncBokeh && partial.uniformBlur && partial.matteQuality == .accurate)
