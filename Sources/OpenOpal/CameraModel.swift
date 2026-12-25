@@ -22,8 +22,34 @@ final class CameraModel {
     let installer = ExtensionInstaller()
     let autoLaunch = AutoLaunchController()
     let feeder = VirtualCameraFeeder()
+    var previewVisible = false
     private var feederPollStarted = false
     private var isStarting = false
+    private var statusLightState = StatusLightState.unavailable
+
+    /// Keep the light's meaning automatic and stable: off when unused, the
+    /// chosen color while the preview or virtual camera is watched, and yellow
+    /// when that stream degrades.
+    private func updateLight() {
+        let next = StatusLightState.resolve(
+            enabled: settings.statusLightEnabled,
+            cameraLive: device.state.isLive,
+            inUse: feeder.wantsFrames || previewVisible,
+            color: settings.statusLightColor,
+            isDegraded: device.usbIsSlow)
+        guard next != statusLightState else { return }
+        statusLightState = next
+
+        switch next {
+        case .unavailable, .off:
+            device.setLight(nil)
+        case .active(let color):
+            device.setLight(color)
+        case .degraded:
+            device.setLight(.yellow)
+            device.playLightSignal(.degraded)
+        }
+    }
 
     init() {
         device.onDisconnect = { [weak self] in
@@ -141,6 +167,12 @@ final class CameraModel {
                         since = nil
                         try? await Task.sleep(for: .milliseconds(200))
                     }
+                }
+            }
+            Task { [weak self] in
+                while let self {
+                    self.updateLight()
+                    try? await Task.sleep(for: .milliseconds(500))
                 }
             }
         }

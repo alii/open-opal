@@ -57,6 +57,7 @@ targets:
         CFBundleVersion: "9"
         LSMinimumSystemVersion: "14.0"
         LSUIElement: true
+        LSMultipleInstancesProhibited: true
         NSHumanReadableCopyright: "Open source. Not affiliated with Opal Camera Inc."
         # We drive the C1 over raw USB rather than as a capture device, so we
         # don't need NSCameraUsageDescription for the camera itself — but the

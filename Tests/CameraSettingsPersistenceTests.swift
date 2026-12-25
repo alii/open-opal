@@ -5,8 +5,12 @@ import Foundation
 struct CameraSettingsPersistenceTests {
     static func main() throws {
         checkColdConfigurationCompletion()
+        checkStatusLightPolicy()
         let preferences = MemoryPreferences()
         let initial = CameraSettings(preferences: preferences)
+        precondition(initial.statusLightEnabled && initial.statusLightColor == .white)
+        initial.statusLightEnabled = false
+        initial.statusLightColor = .blue
         precondition(initial.showStartupScreen && initial.startupScreenMirrored)
         initial.mirrorPreview = false
         precondition(!initial.startupScreenMirrored)
@@ -39,6 +43,7 @@ struct CameraSettingsPersistenceTests {
         precondition(restored.antiBanding == .hz50 && !restored.exposeForFace)
         precondition(restored.outputMode == .hd720 && restored.fps == 40)
         precondition(!restored.mirrorPreview && !restored.coldDirty)
+        precondition(!restored.statusLightEnabled && restored.statusLightColor == .blue)
 
         restored.reset()
         precondition(restored.exposeForFace && restored.antiBanding == .auto)
@@ -46,6 +51,7 @@ struct CameraSettingsPersistenceTests {
         precondition(!reset.manualFocus && reset.lensPosition == 120 && reset.brightness == 0)
         precondition(reset.autoExposure && reset.exposureUs == 8000)
         precondition(reset.exposeForFace && reset.antiBanding == .auto)
+        precondition(reset.statusLightEnabled && reset.statusLightColor == .white)
 
         // Blur-only changes must save immediately, without another camera
         // control change accidentally triggering the write for them.
@@ -97,6 +103,7 @@ struct CameraSettingsPersistenceTests {
         precondition(partial.syncBokeh && partial.uniformBlur && partial.matteQuality == .accurate)
         precondition(partial.focusDistance == 0.35 && partial.autoFocusSubject)
         precondition(partial.apertureShape == .circular && partial.shadowLift == 0.5)
+        precondition(partial.statusLightEnabled && partial.statusLightColor == .white)
         let invalid = restore(#"{"version":1,"brightness":999,"lensPosition":-1,"fps":0,"iso":99999,"exposureUs":-1,"contrast":2}"#)
         precondition(invalid.brightness == 0 && invalid.lensPosition == 120 && invalid.fps == 30)
         precondition(invalid.iso == 400 && invalid.exposureUs == 8000 && invalid.contrast == 2)
@@ -110,6 +117,26 @@ struct CameraSettingsPersistenceTests {
             precondition(fallback.brightness == 0 && fallback.lensPosition == 120 && !fallback.coldDirty)
         }
         print("Camera settings: passed persistence, defaults, invalid-data, and cold-boot completion checks")
+    }
+    private static func checkStatusLightPolicy() {
+        precondition(StatusLightState.resolve(
+            enabled: true, cameraLive: false, inUse: true,
+            color: .white, isDegraded: false) == .unavailable)
+        precondition(StatusLightState.resolve(
+            enabled: false, cameraLive: true, inUse: true,
+            color: .white, isDegraded: false) == .off)
+        precondition(StatusLightState.resolve(
+            enabled: true, cameraLive: true, inUse: false,
+            color: .white, isDegraded: true) == .off)
+        precondition(StatusLightState.resolve(
+            enabled: true, cameraLive: true, inUse: true,
+            color: .cyan, isDegraded: false) == .active(.cyan))
+        precondition(StatusLightState.resolve(
+            enabled: true, cameraLive: true, inUse: true,
+            color: .magenta, isDegraded: false) == .active(.magenta))
+        precondition(StatusLightState.resolve(
+            enabled: true, cameraLive: true, inUse: true,
+            color: .white, isDegraded: true) == .degraded)
     }
 
     private static func checkColdConfigurationCompletion() {

@@ -104,6 +104,14 @@ Little of this is documented elsewhere, so for the record:
   getting it wrong pins every region into the top-left quadrant.
 - The 3A loops (autofocus, auto-exposure, auto-white-balance) run on the
   camera, not the host.
+- The front light is an RGB LED on Myriad X GPIOs, all active high: 58 is
+  red, 37 is green, 34 is blue (Opal Composer's own LED script uses the
+  same pins). All three make white. The default-on **Status light** stays
+  off when neither the Open Opal preview nor another app watches the virtual
+  camera, and shows the chosen color while either is in use. Yellow overrides
+  it when a slow USB link degrades the stream, green pulses when the camera
+  becomes ready, and red flashes before automatic recovery. A camera script
+  switches a pin in about 25 µs; animation and software dimming run on the camera.
 
 ## How it works
 
